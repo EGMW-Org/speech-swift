@@ -99,13 +99,19 @@ public class ParakeetASRModel {
         // Step 3: TDT greedy decode
         let tdtDecoder = TDTGreedyDecoder(config: config, decoder: decoder!, joint: joint!)
         let tDec0 = CFAbsoluteTimeGetCurrent()
-        let (tokenIds, tokenLogProbs, confidence) = try tdtDecoder.decode(encoded: encoded, encodedLength: encodedLength)
+        let (tokenIds, tokenLogProbs, tokenFrames, confidence) = try tdtDecoder.decode(encoded: encoded, encodedLength: encodedLength)
         let tDec1 = CFAbsoluteTimeGetCurrent()
 
         // Step 4: Vocabulary decode with per-word confidence
         let text = vocabulary.decode(tokenIds)
         lastConfidence = confidence
-        lastWordConfidences = vocabulary.decodeWords(tokenIds, logProbs: tokenLogProbs)
+        // Per-word times (upstream b3de839, ported to this branch's single-window
+        // flow: the window starts at mel frame 0).
+        let tokenTimes = Self.absoluteTokenTimes(windowStartMelFrame: 0, tokenFrames: tokenFrames, config: config)
+        let secondsPerEncoderFrame = Double(config.hopLength * config.subsamplingFactor) / Double(config.sampleRate)
+        lastWordConfidences = vocabulary.decodeWords(
+            tokenIds, logProbs: tokenLogProbs,
+            tokenStartTimes: tokenTimes, frameDuration: secondsPerEncoderFrame)
 
         let melMs = (tMel1 - tMel0) * 1000
         let encMs = (tEnc1 - tEnc0) * 1000
@@ -114,6 +120,16 @@ public class ParakeetASRModel {
         AudioLog.inference.info("Parakeet: mel=\(String(format: "%.1f", melMs))ms enc=\(String(format: "%.1f", encMs))ms dec=\(String(format: "%.1f", decMs))ms total=\(String(format: "%.1f", totalMs))ms (\(tokenIds.count) tokens, \(encodedLength) frames)")
 
         return text
+    }
+
+    /// Absolute start time in seconds of each window-relative encoder frame
+    /// (upstream b3de839). Counted in mel frames so a window start that is not
+    /// a multiple of the subsampling factor stays exact.
+    static func absoluteTokenTimes(windowStartMelFrame: Int, tokenFrames: [Int], config: ParakeetConfig) -> [Double] {
+        tokenFrames.map {
+            Double(windowStartMelFrame + $0 * config.subsamplingFactor)
+                * Double(config.hopLength) / Double(config.sampleRate)
+        }
     }
 
     // MARK: - CoreML Inference Helpers
