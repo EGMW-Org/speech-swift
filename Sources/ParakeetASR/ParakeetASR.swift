@@ -109,9 +109,17 @@ public class ParakeetASRModel {
         // flow: the window starts at mel frame 0).
         let tokenTimes = Self.absoluteTokenTimes(windowStartMelFrame: 0, tokenFrames: tokenFrames, config: config)
         let secondsPerEncoderFrame = Double(config.hopLength * config.subsamplingFactor) / Double(config.sampleRate)
+        // The last token's frame can run past the audio (the encoder pads its
+        // input), so a word never ends after the audio does.
+        let audioSeconds = Double(samples.count) / Double(config.sampleRate)
         lastWordConfidences = vocabulary.decodeWords(
             tokenIds, logProbs: tokenLogProbs,
             tokenStartTimes: tokenTimes, frameDuration: secondsPerEncoderFrame)
+            .map { w in
+                guard let end = w.endTime, end > audioSeconds else { return w }
+                return WordConfidence(word: w.word, confidence: w.confidence,
+                                      startTime: w.startTime.map { min($0, audioSeconds) }, endTime: audioSeconds)
+            }
 
         let melMs = (tMel1 - tMel0) * 1000
         let encMs = (tEnc1 - tEnc0) * 1000

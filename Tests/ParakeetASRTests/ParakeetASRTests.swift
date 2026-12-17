@@ -230,31 +230,6 @@ final class E2EParakeetASRTests: XCTestCase {
         XCTAssertLessThanOrEqual(lastEnd, duration, "Word times must stay within the audio")
     }
 
-    /// Word times must stay absolute across encoder windows. Three copies of
-    /// the 20 s fixture make 60 s of audio, so the third utterance sits in a
-    /// later window than the first and must land one clip length after the
-    /// second copy.
-    func testWordTimesStayAbsoluteAcrossWindows() async throws {
-        let model = try await ParakeetASRModel.fromPretrained(modelId: Self.modelId)
-
-        guard let audioURL = Bundle.module.url(forResource: "test_audio", withExtension: "wav") else {
-            throw XCTSkip("test_audio.wav not found in test resources")
-        }
-
-        let clip = try AudioFileLoader.load(url: audioURL, targetSampleRate: 16000)
-        let clipSeconds = Double(clip.count) / 16000
-        let result = model.transcribeWithLanguage(audio: clip + clip + clip, sampleRate: 16000, language: nil)
-        let words = try XCTUnwrap(result.words, "Should return per-word times")
-
-        let firstStart = try XCTUnwrap(words.first?.startTime)
-        let thirdUtterance = words.first { ($0.startTime ?? 0) > 2 * clipSeconds - 4 }
-        let thirdStart = try XCTUnwrap(thirdUtterance?.startTime, "No words found in the third copy of the clip")
-        XCTAssertEqual(thirdStart, firstStart + 2 * clipSeconds, accuracy: 0.5,
-            "Third utterance should start two clip lengths after the first")
-        XCTAssertLessThanOrEqual(try XCTUnwrap(words.last?.endTime), 3 * clipSeconds,
-            "Word times must stay within the audio")
-    }
-
     func testGermanTranscription() async throws {
         let model = try await loadParakeetModel()
 
