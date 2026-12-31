@@ -24,9 +24,9 @@ private class ReusableFeatureProvider: MLFeatureProvider {
 /// Greedy decoder for Token-and-Duration Transducer (TDT) models.
 ///
 /// TDT extends standard transducers with a duration prediction head.
-/// When a non-blank token is emitted, the duration head predicts how many
-/// encoder frames to advance (from `durationBins`), enabling variable-rate
-/// alignment between audio and text.
+/// Every step also predicts how many encoder frames to advance (from `durationBins`),
+/// enabling variable-rate alignment between audio and text. `TDTFrameCursor` holds the
+/// rule: several tokens can share one frame.
 ///
 /// Standard greedy decoding: starts with blank token to initialize the LSTM,
 /// then runs the encoder-joint-decoder loop. The v3 multilingual model handles
@@ -85,10 +85,15 @@ struct TDTGreedyDecoder {
         decoderProvider.update("h", hState)
         decoderProvider.update("c", cState)
 
-        var t = 0
-        while t < encodedLength {
-            // Extract encoder frame at position t (mutates encSlice data in-place)
-            copyEncoderFrame(from: encoded, at: t, to: encSlice)
+        var cursor = TDTFrameCursor()
+        var loadedFrame = -1
+        while cursor.frame < encodedLength {
+            let t = cursor.frame
+            if t != loadedFrame {
+                // Extract encoder frame at position t (mutates encSlice data in-place)
+                copyEncoderFrame(from: encoded, at: t, to: encSlice)
+                loadedFrame = t
+            }
 
             // Joint network: (encoder_slice, decoder_output) → (token_logits, duration_logits)
             let jointOut = try joint.prediction(from: jointProvider)
@@ -97,9 +102,11 @@ struct TDTGreedyDecoder {
             let durationLogits = jointOut.featureValue(for: "duration_logits")!.multiArrayValue!
 
             let tokenId = argmax(tokenLogits, count: config.vocabSize + 1, floatBuf: argmaxBuf)
+            let durationIdx = argmax(durationLogits, count: config.numDurationBins, floatBuf: nil)
+            let duration = config.durationBins[durationIdx]
 
             if tokenId == config.blankTokenId {
-                t += 1
+                cursor.advanceAfterBlank(duration: duration)
             } else {
                 // Control tokens (language, speaker, <unk>) stay out of the transcript but
                 // still feed the decoder state below. Their IDs are no guide: the digits
@@ -112,9 +119,7 @@ struct TDTGreedyDecoder {
                     tokenFrames.append(t)
                 }
 
-                let durationIdx = argmax(durationLogits, count: config.numDurationBins, floatBuf: nil)
-                let duration = config.durationBins[durationIdx]
-                t += max(duration, 1)
+                cursor.advanceAfterToken(duration: duration)
 
                 // Update decoder state with the emitted token
                 tokenPtr.pointee = Int32(tokenId)
