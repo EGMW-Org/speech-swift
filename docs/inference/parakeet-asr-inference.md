@@ -27,6 +27,8 @@ Token-and-Duration Transducer (TDT) decoding interprets the encoder output. Unli
 
 Greedy decoding selects the highest-probability token and duration at each step. No beam search or language model rescoring is applied.
 
+Control tokens (`<unk>`, `<|en|>`, `<|spk0|>` and similar) update the decoder state but never reach the transcript. They are recognized by their angle-bracket syntax, not by token ID: the digits `0`-`9` have IDs 234-243, between two ranges of control tokens.
+
 ### 4. Confidence Score
 
 The pipeline returns an overall confidence score (0.0 to 1.0) computed as the sigmoid-scaled mean of token logits. This provides a rough estimate of transcription reliability — useful for deciding whether to retry with a different model or prompt the user.

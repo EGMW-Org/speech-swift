@@ -35,6 +35,8 @@ struct TDTGreedyDecoder {
     let config: ParakeetConfig
     let decoder: MLModel
     let joint: MLModel
+    /// Decides which emitted tokens are transcript text and which are model control.
+    let vocabulary: ParakeetVocabulary
 
     /// Decode encoded audio representations into token IDs with per-token log-probabilities.
     ///
@@ -83,11 +85,6 @@ struct TDTGreedyDecoder {
         decoderProvider.update("h", hState)
         decoderProvider.update("c", cState)
 
-        // Special tokens (0..273) are filtered from output — they include
-        // language tags, speaker tags, control tokens from SentencePiece training.
-        // Text tokens start at index 274.
-        let firstTextTokenId = 274
-
         var t = 0
         while t < encodedLength {
             // Extract encoder frame at position t (mutates encSlice data in-place)
@@ -104,7 +101,10 @@ struct TDTGreedyDecoder {
             if tokenId == config.blankTokenId {
                 t += 1
             } else {
-                if tokenId >= firstTextTokenId {
+                // Control tokens (language, speaker, <unk>) stay out of the transcript but
+                // still feed the decoder state below. Their IDs are no guide: the digits
+                // 0-9 sit at 234-243, between two control ranges (soniqo 9fafd7b).
+                if vocabulary.isTextToken(tokenId) {
                     tokens.append(tokenId)
                     // Compute log-softmax: log_prob = logit[id] - log(sum(exp(logits)))
                     let logProb = logSoftmax(tokenLogits, tokenId: tokenId, count: config.vocabSize + 1, floatBuf: argmaxBuf)
