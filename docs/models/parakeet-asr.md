@@ -22,14 +22,16 @@ t = 0
 while t < encoded_length:
     (token_logits, dur_logits) = joint(encoder[t], decoder_state)
     token = argmax(token_logits)
+    duration = duration_bins[argmax(dur_logits)]
     if token == blank:
-        t += 1
+        t += max(duration, 1)
     else:
         emit(token)
-        duration = duration_bins[argmax(dur_logits)]
-        t += max(duration, 1)
+        t += duration          # 0 = the next token comes from this same frame
         decoder_state = lstm(token, decoder_state)
 ```
+
+After 10 tokens on one frame the decoder advances by one, so it always finishes. Moving on after a duration-0 token would skip the next token, which drops digits from figures ("10,000" became "1,000"). The rule lives in `TDTFrameCursor`.
 
 This variable-rate alignment is more accurate and efficient than fixed-rate RNN-T.
 

@@ -25,7 +25,7 @@ The FastConformer encoder runs on the Apple Neural Engine via CoreML. The encode
 
 Token-and-Duration Transducer (TDT) decoding interprets the encoder output. Unlike standard CTC which emits one token per frame, TDT predicts both the token and a duration (number of frames to skip). This reduces redundant computation and improves accuracy on long-form audio.
 
-Greedy decoding selects the highest-probability token and duration at each step. No beam search or language model rescoring is applied.
+Greedy decoding selects the highest-probability token and duration at each step. A token with duration 0 stays on its frame, so several tokens can share one frame. No beam search or language model rescoring is applied.
 
 Control tokens (`<unk>`, `<|en|>`, `<|spk0|>` and similar) update the decoder state but never reach the transcript. They are recognized by their angle-bracket syntax, not by token ID: the digits `0`-`9` have IDs 234-243, between two ranges of control tokens.
 
